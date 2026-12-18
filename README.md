@@ -382,25 +382,6 @@ These notes prevent the documentation from promising functionality that is not p
 | Web interface | Embedded Liquid Glass dashboard |
 | Local dashboard | `http://192.168.4.1` |
 
-### Final test checklist
-
-Use this checklist when testing the finished prototype:
-
-- [ ] Firmware compiles in the Arduino IDE.
-- [ ] Firmware uploads successfully to the ESP32.
-- [ ] TFT display initializes and shows the device interface.
-- [ ] Encoder rotation and click actions work.
-- [ ] HC-SR04 readings are valid in the final sensor position.
-- [ ] ECHO voltage divider is installed and checked.
-- [ ] Focus timer starts, pauses, resumes, and resets as expected.
-- [ ] Break timer runs independently of desk presence.
-- [ ] RGB LED and buzzer provide the intended feedback.
-- [ ] RoboMate Wi-Fi access point is available.
-- [ ] Dashboard opens at `http://192.168.4.1`.
-- [ ] Tasks and schedule entries can be added and managed.
-- [ ] Saved tasks, schedule entries, and preferences remain after restart.
-- [ ] Final enclosure and wiring have been checked.
-
 ---
 
 **RoboMate — A calmer way to get things done.**
