@@ -1,37 +1,4 @@
-
-/*
-=========================================================
-                  ROBOMATE v3.2
-             ESP32-WROOM-32E DESK ASSISTANT
-=========================================================
-
-FEATURES:
-- Dark navy / cyan GUI
-- Scrollable Tasks and Schedule
-- KY-040 rotary encoder navigation
-- Single click = Select
-- Double click = Back
-- KY-040 encoder only (no separate UP/DOWN buttons)
-- Smart study timer with desk detection
-- Automatic timer pause and resume
-- RGB status LED
-- Buzzer notifications
-- Reduced screen flickering
-- Hello / welcome startup animation
-- Task completion checkmark animation
-- Built-in Wi-Fi laptop dashboard
-
-DISPLAY:
-RB-TFT 1.8 inch
-Assumed controller: ST7735
-Resolution: 160 x 128 landscape
-
-=========================================================
-*/
-
-// =======================================================
-// 1. LIBRARIES
-// =======================================================
+// Libraries
 
 #include <SPI.h>
 #include <Adafruit_GFX.h>
@@ -42,80 +9,66 @@ Resolution: 160 x 128 landscape
 #include <Preferences.h>
 #include <time.h>
 
-// Forward declaration for the task-completion animation.
-void taskCompleteAnimation();
+// Pin definitions
 
-// =======================================================
-// 2. PIN CONFIGURATION
-// =======================================================
-
-// TFT DISPLAY
-#define TFT_SCK   18
-#define TFT_MOSI  23
-#define TFT_CS    19
-#define TFT_DC    16
-#define TFT_RES   17
+// Display
+#define TFT_SCK 18
+#define TFT_MOSI 23
+#define TFT_CS 19
+#define TFT_DC 16
+#define TFT_RES 17
 
 Adafruit_ST7735 tft(TFT_CS, TFT_DC, TFT_RES);
 
-// HC-SR04
+// Ultrasonic sensor
 #define TRIG_PIN 13
 #define ECHO_PIN 14
 
-// KY-009 RGB LED
+// RGB LED
 #define LED_R 25
 #define LED_G 26
 #define LED_B 32
 
-// Change to true for a common-anode RGB LED
 const bool COMMON_ANODE = false;
 
-// BUZZER
+// Buzzer
 #define BUZZER_PIN 4
 
-// KY-040
+// Digital encoder
 #define ENC_CLK 33
-#define ENC_DT  27
-#define ENC_SW  22
-
-// Navigation uses the KY-040 encoder only.
+#define ENC_DT 27
+#define ENC_SW 22
 
 
-// Local Wi-Fi dashboard (connect laptop to this network)
-const char* AP_SSID = "RoboMate";
-const char* AP_PASSWORD = "studyrobot26";
+// Wi-Fi
+const char *AP_SSID = "RoboMate";
+const char *AP_PASSWORD = "studyrobot26";
 WebServer server(80);
 Preferences preferences;
 
-// Optional school WPA2-Enterprise Wi-Fi for internet time synchronization.
-// Keep these blank until you are ready to enter the school's credentials.
-const char* WIFI_SSID = "";       // School network name (SSID)
-const char* WIFI_USERNAME = "";   // School login username
-const char* WIFI_PASSWORD = "";   // School login password
-const char* WIFI_IDENTITY = "";   // Optional outer identity; blank usually uses WIFI_USERNAME
-// This build is configured for the common WPA2-Enterprise PEAP method.
+// Optional Wi-Fi for internet time synchronization.
+const char *WIFI_SSID = "";
+const char *WIFI_USERNAME = "";
+const char *WIFI_PASSWORD = "";
+const char *WIFI_IDENTITY = "";
 bool clockSynced = false;
 
-// =======================================================
-// 3. COLOUR PALETTE
-// =======================================================
+// Colors
 
-#define C_BG       0x0841
-#define C_PANEL    0x10A3
-#define C_PANEL2   0x1945
-#define C_CYAN     0x07FF
-#define C_BLUE     0x249F
-#define C_WHITE    0xFFFF
-#define C_GREY     0x9CF3
-#define C_GREEN    0x07E0
+#define C_BG 0x0841
+#define C_PANEL 0x10A3
+#define C_PANEL2 0x1945
+#define C_CYAN 0x07FF
+#define C_BLUE 0x249F
+#define C_WHITE 0xFFFF
+#define C_GREY 0x9CF3
+#define C_GREEN 0x07E0
 #define C_DARK_GREEN 0x0320
-#define C_RED      0xF800
-#define C_YELLOW   0xFFE0
-#define C_BLACK    0x0000
+#define C_RED 0xF800
+#define C_YELLOW 0xFFE0
+#define C_BLACK 0x0000
 
-// =======================================================
-// 4. GLOBAL SETTINGS
-// =======================================================
+// Globals
 
 const int SCREEN_W = 160;
 const int SCREEN_H = 128;
@@ -125,9 +78,12 @@ int breakDurationMinutes = 5;
 int settingsSelection = 0; // 0 = focus, 1 = break, 2 = save
 int focusDurationSeconds() { return focusDurationMinutes * 60; }
 
-extern int focusRemaining; // Defined in the study-timer section below.
+void taskCompleteAnimation();
 
-void loadSavedSettings() {
+extern int focusRemaining;
+
+void loadSavedSettings()
+{
   preferences.begin("robomate", true);
   focusDurationMinutes = preferences.getUChar("focus", 25);
   breakDurationMinutes = preferences.getUChar("break", 5);
@@ -137,7 +93,8 @@ void loadSavedSettings() {
   focusRemaining = focusDurationSeconds();
 }
 
-void saveSettings() {
+void saveSettings()
+{
   preferences.begin("robomate", false);
   preferences.putUChar("focus", (uint8_t)focusDurationMinutes);
   preferences.putUChar("break", (uint8_t)breakDurationMinutes);
@@ -150,7 +107,6 @@ const float EMPTY_DISTANCE = 150.0;
 
 const unsigned long SENSOR_INTERVAL = 250;
 
-// Require consecutive readings to change desk status
 const int OCCUPIED_CONFIRMATIONS = 3;
 const int EMPTY_CONFIRMATIONS = 4;
 
@@ -163,12 +119,7 @@ int emptyReadings = 0;
 
 unsigned long lastSensorRead = 0;
 
-// =======================================================
-// 5. STUDY TIMER
-// =======================================================
-
-// timerRequested = user has started a study session.
-// Actual countdown only runs while deskOccupied is true.
+// Timer
 
 bool timerRequested = false;
 
@@ -181,13 +132,18 @@ bool breakMode = false;
 int breakRemaining = 5 * 60;
 uint32_t sessionsCompleted = 0;
 int timerRemainingSeconds() { return breakMode ? breakRemaining : focusRemaining; }
-void setTimerRemainingSeconds(int value) { if (breakMode) breakRemaining = value; else focusRemaining = value; }
+void setTimerRemainingSeconds(int value)
+{
+  if (breakMode)
+    breakRemaining = value;
+  else
+    focusRemaining = value;
+}
 
-// =======================================================
-// 6. PAGE SYSTEM
-// =======================================================
+// Pages
 
-enum Page {
+enum Page
+{
   HOME,
   MENU,
   TASKS,
@@ -205,11 +161,10 @@ int selectedHome = 0;
 int selectedMenu = 0;
 bool settingsEditing = false;
 
-// =======================================================
-// 7. DEMO TASK DATA
-// =======================================================
+// Dummy Task data
 
-struct Task {
+struct Task
+{
   char name[72];
   bool completed;
   char category[16];
@@ -219,18 +174,16 @@ struct Task {
 const int TASK_CAPACITY = 12;
 int TASK_COUNT = 4;
 Task tasks[TASK_CAPACITY] = {
-  {"Review chemistry — acids and bases", false, "School", "High", ""},
-  {"Finish biology notes", false, "School", "Medium", ""},
-  {"Prepare physics practice", true, "School", "Medium", ""},
-  {"Update RoboMate project log", true, "Project", "Low", ""}
-};
+    {"Review chemistry — acids and bases", false, "School", "High", ""},
+    {"Finish biology notes", false, "School", "Medium", ""},
+    {"Prepare physics practice", true, "School", "Medium", ""},
+    {"Update RoboMate project log", true, "Project", "Low", ""}};
 int selectedTask = 0;
 
-// =======================================================
-// 8. DEMO SCHEDULE DATA
-// =======================================================
+// Dummy Schedule data
 
-struct ScheduleItem {
+struct ScheduleItem
+{
   char time[8];
   char title[72];
   int duration;
@@ -238,18 +191,14 @@ struct ScheduleItem {
 const int SCHEDULE_CAPACITY = 12;
 int SCHEDULE_COUNT = 3;
 ScheduleItem scheduleItems[SCHEDULE_CAPACITY] = {
-  {"15:30", "Chemistry revision", 60},
-  {"16:30", "Take a break", 20},
-  {"17:00", "Biology notes", 45}
-};
+    {"15:30", "Chemistry revision", 60},
+    {"16:30", "Take a break", 20},
+    {"17:00", "Biology notes", 45}};
 int selectedSchedule = 0;
 
-// Four entries visible at once
 const int VISIBLE_ITEMS = 4;
 
-// =======================================================
-// 10. KY-040 ROTARY ENCODER
-// =======================================================
+// Digital encoder
 
 int encoderPosition = 0;
 int encoderSteps = 0;
@@ -257,13 +206,13 @@ int encoderSteps = 0;
 uint8_t lastEncoderState = 0;
 
 const int8_t encoderTable[16] = {
-   0, -1,  1,  0,
-   1,  0,  0, -1,
-  -1,  0,  0,  1,
-   0,  1, -1,  0
-};
+    0, -1, 1, 0,
+    1, 0, 0, -1,
+    -1, 0, 0, 1,
+    0, 1, -1, 0};
 
-void updateEncoder() {
+void updateEncoder()
+{
 
   uint8_t clk = digitalRead(ENC_CLK);
   uint8_t dt = digitalRead(ENC_DT);
@@ -271,20 +220,21 @@ void updateEncoder() {
   uint8_t state = (clk << 1) | dt;
 
   uint8_t index =
-    (lastEncoderState << 2) | state;
+      (lastEncoderState << 2) | state;
 
   int movement = encoderTable[index];
 
   encoderSteps += movement;
 
-  // One complete quadrature cycle
-  if (encoderSteps >= 4) {
+  if (encoderSteps >= 4)
+  {
 
     encoderPosition++;
     encoderSteps = 0;
   }
 
-  if (encoderSteps <= -4) {
+  if (encoderSteps <= -4)
+  {
 
     encoderPosition--;
     encoderSteps = 0;
@@ -293,9 +243,7 @@ void updateEncoder() {
   lastEncoderState = state;
 }
 
-// =======================================================
-// 11. ENCODER SINGLE / DOUBLE CLICK
-// =======================================================
+// Digital encoder button
 
 const unsigned long DOUBLE_CLICK_TIME = 300;
 
@@ -306,52 +254,58 @@ unsigned long firstClickTime = 0;
 bool singleClickEvent = false;
 bool doubleClickEvent = false;
 
-void updateEncoderButton() {
+void updateEncoderButton()
+{
 
   static bool wasPressed = false;
 
   bool reading = digitalRead(ENC_SW);
 
-  // Simple stable-state tracking
   static bool stableReading = HIGH;
   static unsigned long changeTime = 0;
 
-  if (reading != stableReading) {
-    // Candidate change: debounce below
+  if (reading != stableReading)
+  {
   }
 
   static bool lastRaw = HIGH;
 
-  if (reading != lastRaw) {
+  if (reading != lastRaw)
+  {
 
     lastRaw = reading;
     changeTime = millis();
   }
 
-  if (millis() - changeTime >= 35) {
+  if (millis() - changeTime >= 35)
+  {
 
-    if (reading != stableReading) {
+    if (reading != stableReading)
+    {
 
       stableReading = reading;
 
-      if (stableReading == LOW) {
+      if (stableReading == LOW)
+      {
         wasPressed = true;
       }
 
-      if (stableReading == HIGH && wasPressed) {
+      if (stableReading == HIGH && wasPressed)
+      {
 
         wasPressed = false;
 
         if (
-          firstClickPending &&
-          millis() - firstClickTime <= DOUBLE_CLICK_TIME
-        ) {
+            firstClickPending &&
+            millis() - firstClickTime <= DOUBLE_CLICK_TIME)
+        {
 
           firstClickPending = false;
           doubleClickEvent = true;
         }
 
-        else {
+        else
+        {
 
           firstClickPending = true;
           firstClickTime = millis();
@@ -360,24 +314,23 @@ void updateEncoderButton() {
     }
   }
 
-  // First click becomes a single click after waiting
   if (
-    firstClickPending &&
-    millis() - firstClickTime > DOUBLE_CLICK_TIME
-  ) {
+      firstClickPending &&
+      millis() - firstClickTime > DOUBLE_CLICK_TIME)
+  {
 
     firstClickPending = false;
     singleClickEvent = true;
   }
 }
 
-// =======================================================
-// 12. RGB LED
-// =======================================================
+// LED
 
-void setRGB(int r, int g, int b) {
+void setRGB(int r, int g, int b)
+{
 
-  if (COMMON_ANODE) {
+  if (COMMON_ANODE)
+  {
 
     r = 255 - r;
     g = 255 - g;
@@ -389,134 +342,142 @@ void setRGB(int r, int g, int b) {
   analogWrite(LED_B, b);
 }
 
-void updateRGB() {
+void updateRGB()
+{
 
-  if (timerFinished) {
+  if (timerFinished)
+  {
 
     setRGB(0, 255, 0);
   }
 
-  else if (timerRequested && !deskOccupied) {
+  else if (timerRequested && !deskOccupied)
+  {
 
     // Waiting for user to return
     setRGB(255, 120, 0);
   }
 
-  else if (timerRequested && deskOccupied) {
+  else if (timerRequested && deskOccupied)
+  {
 
     // Active focus session
     setRGB(0, 0, 255);
   }
 
-  else if (deskOccupied) {
+  else if (deskOccupied)
+  {
 
     setRGB(0, 255, 0);
   }
 
-  else {
+  else
+  {
 
     setRGB(255, 0, 0);
   }
 }
 
-// =======================================================
-// 13. BUZZER
-// =======================================================
+// Buzzer
 
-void beep(int frequency, int duration) {
+void beep(int frequency, int duration)
+{
 
   tone(BUZZER_PIN, frequency, duration);
 }
 
-// =======================================================
-// 14. ULTRASONIC SENSOR
-// =======================================================
+// Ultrasonic sensor
 
-void updateDistance() {
+void updateDistance()
+{
 
-  if (millis() - lastSensorRead < SENSOR_INTERVAL) {
+  if (millis() - lastSensorRead < SENSOR_INTERVAL)
+  {
     return;
   }
   lastSensorRead = millis();
 
-  // HC-SR04 requires a clean LOW-HIGH-LOW trigger pulse.
   digitalWrite(TRIG_PIN, LOW);
   delayMicroseconds(3);
   digitalWrite(TRIG_PIN, HIGH);
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
 
-  // Maximum useful HC-SR04 range is about 400 cm.
-  // 30000 us gives enough time for a full-range echo.
   const unsigned long duration = pulseIn(ECHO_PIN, HIGH, 30000UL);
 
   bool validReading = (duration >= 116UL && duration <= 23200UL);
 
-  if (validReading) {
-    // HC-SR04 distance in centimetres: echo time / 58.
+  if (validReading)
+  {
+    // HC-SR04 distance in cm = echo time / 58.
     distanceCM = duration / 58.0f;
-  } else {
+  }
+  else
+  {
     distanceCM = -1.0f;
   }
-
-  // Print raw pulse and calculated distance for diagnosis in Serial Monitor.
   Serial.print("HC-SR04 | echo: ");
   Serial.print(duration);
   Serial.print(" us | distance: ");
-  if (validReading) {
+  if (validReading)
+  {
     Serial.print(distanceCM, 1);
     Serial.println(" cm");
-  } else {
+  }
+  else
+  {
     Serial.println("NO ECHO / OUT OF RANGE");
   }
 
-  // Confirm person present only from valid measurements.
   if (validReading &&
       distanceCM > 2.0f &&
-      distanceCM < OCCUPIED_DISTANCE) {
+      distanceCM < OCCUPIED_DISTANCE)
+  {
 
     occupiedReadings++;
     emptyReadings = 0;
 
-    if (occupiedReadings >= OCCUPIED_CONFIRMATIONS) {
+    if (occupiedReadings >= OCCUPIED_CONFIRMATIONS)
+    {
       deskOccupied = true;
     }
   }
-  // Confirm desk empty from a valid measurement beyond the empty threshold.
-  else if (validReading && distanceCM > EMPTY_DISTANCE) {
+  else if (validReading && distanceCM > EMPTY_DISTANCE)
+  {
 
     emptyReadings++;
     occupiedReadings = 0;
 
-    if (emptyReadings >= EMPTY_CONFIRMATIONS) {
+    if (emptyReadings >= EMPTY_CONFIRMATIONS)
+    {
       deskOccupied = false;
     }
   }
-
-  // Invalid readings and the hysteresis zone do not change desk status.
 }
 
-// =======================================================
-// 15. SMART STUDY TIMER
-// =======================================================
+// Study timer
 
-void updateTimer() {
+void updateTimer()
+{
   unsigned long now = millis();
-  // Focus time pauses when the desk is empty. Break time runs independently.
   bool canCount = timerRequested && (breakMode || deskOccupied) && !timerFinished;
-  if (!canCount) {
+  if (!canCount)
+  {
     lastTimerTick = now;
     return;
   }
-  if (now - lastTimerTick >= 1000) {
+  if (now - lastTimerTick >= 1000)
+  {
     unsigned long elapsed = (now - lastTimerTick) / 1000;
     lastTimerTick += elapsed * 1000;
     int remaining = timerRemainingSeconds();
-    if (elapsed >= (unsigned long)remaining) {
+    if (elapsed >= (unsigned long)remaining)
+    {
       setTimerRemainingSeconds(0);
       timerFinished = true;
       timerRequested = false;
-      if (!breakMode) {
+      if (!breakMode)
+      {
         sessionsCompleted++;
         preferences.begin("rmdata", false);
         preferences.putUInt("sessions", sessionsCompleted);
@@ -524,23 +485,31 @@ void updateTimer() {
       }
       beep(2000, 400);
       pageDirty = true;
-    } else {
+    }
+    else
+    {
       setTimerRemainingSeconds(remaining - (int)elapsed);
     }
   }
 }
 
-void startOrPauseTimer() {
-  if (timerFinished || timerRemainingSeconds() <= 0) {
+void startOrPauseTimer()
+{
+  if (timerFinished || timerRemainingSeconds() <= 0)
+  {
     setTimerRemainingSeconds(breakMode ? breakDurationMinutes * 60 : focusDurationSeconds());
     timerFinished = false;
     timerRequested = true;
     lastTimerTick = millis();
     beep(1500, 100);
-  } else if (timerRequested) {
+  }
+  else if (timerRequested)
+  {
     timerRequested = false;
     beep(900, 80);
-  } else {
+  }
+  else
+  {
     timerRequested = true;
     lastTimerTick = millis();
     beep(1500, 100);
@@ -548,16 +517,16 @@ void startOrPauseTimer() {
   pageDirty = true;
 }
 
-// =======================================================
-// 16. DISPLAY HELPERS
-// =======================================================
+// Display
 
-void drawBackground() {
+void drawBackground()
+{
 
   tft.fillScreen(C_BG);
 }
 
-void drawHeader(const char* title) {
+void drawHeader(const char *title)
+{
 
   tft.fillRect(0, 0, SCREEN_W, 23, C_PANEL);
 
@@ -573,17 +542,16 @@ void drawHeader(const char* title) {
   tft.print(title);
 
   tft.drawFastHLine(
-    0, 23, SCREEN_W, C_CYAN
-  );
+      0, 23, SCREEN_W, C_CYAN);
 }
 
-void drawFooter(const char* text) {
+void drawFooter(const char *text)
+{
 
   tft.fillRect(0, 113, SCREEN_W, 15, C_BG);
 
   tft.drawFastHLine(
-    0, 113, SCREEN_W, C_PANEL2
-  );
+      0, 113, SCREEN_W, C_PANEL2);
 
   tft.setTextSize(1);
   tft.setTextColor(C_GREY);
@@ -592,29 +560,26 @@ void drawFooter(const char* text) {
   tft.print(text);
 }
 
-// =======================================================
-// 17. HOME MENU TILE
-// =======================================================
+// Home menu tiles
 
 void drawTile(
-  int x,
-  int y,
-  const char* label,
-  int index
-) {
+    int x,
+    int y,
+    const char *label,
+    int index)
+{
 
   uint16_t color =
-    selectedHome == index ? C_BLUE : C_PANEL;
+      selectedHome == index ? C_BLUE : C_PANEL;
 
   tft.fillRoundRect(
-    x, y, 72, 32, 5, color
-  );
+      x, y, 72, 32, 5, color);
 
-  if (selectedHome == index) {
+  if (selectedHome == index)
+  {
 
     tft.drawRoundRect(
-      x, y, 72, 32, 5, C_CYAN
-    );
+        x, y, 72, 32, 5, C_CYAN);
   }
 
   tft.setTextSize(1);
@@ -623,26 +588,23 @@ void drawTile(
   int textWidth = strlen(label) * 6;
 
   tft.setCursor(
-    x + (72 - textWidth) / 2,
-    y + 13
-  );
+      x + (72 - textWidth) / 2,
+      y + 13);
 
   tft.print(label);
 }
 
-// =======================================================
-// 18. HOME SCREEN
-// =======================================================
+// Home menu
 
-
-void drawHomeClock() {
-  // Large, uncluttered clock area. The desk status lives in its own pill.
+void drawHomeClock()
+{
   tft.fillRect(7, 25, 146, 43, C_BG);
   struct tm timeInfo;
   tft.setTextColor(C_WHITE);
   tft.setTextSize(3);
   tft.setCursor(8, 29);
-  if (getLocalTime(&timeInfo, 0)) {
+  if (getLocalTime(&timeInfo, 0))
+  {
     char timeText[6];
     strftime(timeText, sizeof(timeText), "%H:%M", &timeInfo);
     tft.print(timeText);
@@ -652,7 +614,9 @@ void drawHomeClock() {
     strftime(dateText, sizeof(dateText), "%A, %d %b", &timeInfo);
     tft.setCursor(9, 59);
     tft.print(dateText);
-  } else {
+  }
+  else
+  {
     tft.setTextSize(3);
     tft.print("--:--");
     tft.setTextSize(1);
@@ -662,10 +626,10 @@ void drawHomeClock() {
   }
 }
 
-void drawHome() {
+void drawHome()
+{
   drawBackground();
 
-  // Header
   tft.fillRect(0, 0, SCREEN_W, 23, C_BG);
   tft.setTextSize(1);
   tft.setTextColor(C_CYAN);
@@ -680,7 +644,6 @@ void drawHome() {
   drawHomeClock();
   drawHomeStatus();
 
-  // Next-task card: keep the dashboard focused on the next action.
   tft.setTextSize(1);
   tft.setTextColor(C_GREY);
   tft.setCursor(8, 76);
@@ -692,15 +655,17 @@ void drawHome() {
   tft.setTextColor(C_WHITE);
   tft.setCursor(15, 95);
   String nextTask = String(tasks[0].name);
-  if (nextTask.length() > 22) nextTask = nextTask.substring(0, 21) + ".";
-  if (nextTask.length() == 0) nextTask = "No tasks added yet";
+  if (nextTask.length() > 22)
+    nextTask = nextTask.substring(0, 21) + ".";
+  if (nextTask.length() == 0)
+    nextTask = "No tasks added yet";
   tft.print(nextTask);
 
   drawFooter("PRESS: OPEN MENU");
 }
 
-void drawHomeStatus() {
-  // Compact live status pill at the upper-right of the clock area.
+void drawHomeStatus()
+{
   tft.fillRoundRect(105, 29, 48, 17, 5, deskOccupied ? C_DARK_GREEN : C_PANEL2);
   tft.drawRoundRect(105, 29, 48, 17, 5, deskOccupied ? C_GREEN : C_YELLOW);
   tft.fillCircle(112, 37, 2, deskOccupied ? C_GREEN : C_YELLOW);
@@ -710,11 +675,10 @@ void drawHomeStatus() {
   tft.print(deskOccupied ? "ACTIVE" : "EMPTY");
 }
 
-// =======================================================
-// 19. TASK LIST
-// =======================================================
+// Tasks
 
-void drawTasks() {
+void drawTasks()
+{
 
   drawBackground();
   drawHeader("TASKS");
@@ -727,19 +691,23 @@ void drawTasks() {
 
   int start = selectedTask;
 
-  if (start > TASK_COUNT - VISIBLE_ITEMS) {
+  if (start > TASK_COUNT - VISIBLE_ITEMS)
+  {
     start = TASK_COUNT - VISIBLE_ITEMS;
   }
 
-  if (start < 0) {
+  if (start < 0)
+  {
     start = 0;
   }
 
-  for (int i = 0; i < VISIBLE_ITEMS; i++) {
+  for (int i = 0; i < VISIBLE_ITEMS; i++)
+  {
 
     int index = start + i;
 
-    if (index >= TASK_COUNT) {
+    if (index >= TASK_COUNT)
+    {
       break;
     }
 
@@ -747,27 +715,24 @@ void drawTasks() {
 
     bool selected = index == selectedTask;
 
-    if (selected) {
+    if (selected)
+    {
 
       tft.fillRoundRect(
-        4, y - 2, 152, 15, 3, C_BLUE
-      );
+          4, y - 2, 152, 15, 3, C_BLUE);
 
       tft.drawRoundRect(
-        4, y - 2, 152, 15, 3, C_CYAN
-      );
+          4, y - 2, 152, 15, 3, C_CYAN);
     }
 
     tft.setTextColor(
-      tasks[index].completed ? C_GREEN :
-      selected ? C_WHITE : C_GREY
-    );
+        tasks[index].completed ? C_GREEN : selected ? C_WHITE
+                                                    : C_GREY);
 
     tft.setCursor(8, y);
 
     tft.print(
-      tasks[index].completed ? "[x] " : "[ ] "
-    );
+        tasks[index].completed ? "[x] " : "[ ] ");
 
     tft.print(tasks[index].name);
   }
@@ -775,11 +740,10 @@ void drawTasks() {
   drawFooter("PRESS: COMPLETE  DOUBLE: BACK");
 }
 
-// =======================================================
-// 20. SCHEDULE LIST
-// =======================================================
+// Schedule
 
-void drawSchedule() {
+void drawSchedule()
+{
 
   drawBackground();
   drawHeader("SCHEDULE");
@@ -792,33 +756,36 @@ void drawSchedule() {
 
   int start = selectedSchedule;
 
-  if (start > SCHEDULE_COUNT - VISIBLE_ITEMS) {
+  if (start > SCHEDULE_COUNT - VISIBLE_ITEMS)
+  {
     start = SCHEDULE_COUNT - VISIBLE_ITEMS;
   }
 
-  if (start < 0) {
+  if (start < 0)
+  {
     start = 0;
   }
 
-  for (int i = 0; i < VISIBLE_ITEMS; i++) {
+  for (int i = 0; i < VISIBLE_ITEMS; i++)
+  {
 
     int index = start + i;
 
-    if (index >= SCHEDULE_COUNT) {
+    if (index >= SCHEDULE_COUNT)
+    {
       break;
     }
 
     int y = 44 + i * 17;
 
-    if (index == selectedSchedule) {
+    if (index == selectedSchedule)
+    {
 
       tft.fillRoundRect(
-        4, y - 2, 152, 15, 3, C_BLUE
-      );
+          4, y - 2, 152, 15, 3, C_BLUE);
 
       tft.drawRoundRect(
-        4, y - 2, 152, 15, 3, C_CYAN
-      );
+          4, y - 2, 152, 15, 3, C_CYAN);
     }
 
     tft.setTextColor(C_CYAN);
@@ -827,8 +794,7 @@ void drawSchedule() {
     tft.print(scheduleItems[index].time);
 
     tft.setTextColor(
-      index == selectedSchedule ? C_WHITE : C_GREY
-    );
+        index == selectedSchedule ? C_WHITE : C_GREY);
 
     tft.setCursor(48, y);
     tft.print(scheduleItems[index].title);
@@ -837,11 +803,10 @@ void drawSchedule() {
   drawFooter("ROTATE: SCROLL  DOUBLE: BACK");
 }
 
-// =======================================================
-// 21. STUDY SCREEN
-// =======================================================
+// Study screen
 
-void drawStudy() {
+void drawStudy()
+{
 
   drawBackground();
   drawHeader(breakMode ? "BREAK" : "STUDY");
@@ -852,7 +817,8 @@ void drawStudy() {
   drawFooter("PRESS: START / PAUSE");
 }
 
-void drawTimerValue() {
+void drawTimerValue()
+{
 
   tft.fillRect(20, 39, 120, 42, C_BG);
 
@@ -863,11 +829,10 @@ void drawTimerValue() {
   char timeText[8];
 
   sprintf(
-    timeText,
-    "%02d:%02d",
-    minutes,
-    seconds
-  );
+      timeText,
+      "%02d:%02d",
+      minutes,
+      seconds);
 
   tft.setTextSize(3);
   tft.setTextColor(C_CYAN);
@@ -876,7 +841,8 @@ void drawTimerValue() {
   tft.print(timeText);
 }
 
-void drawTimerStatus() {
+void drawTimerStatus()
+{
 
   tft.fillRect(5, 83, 150, 25, C_BG);
 
@@ -884,36 +850,39 @@ void drawTimerStatus() {
 
   tft.setCursor(20, 88);
 
-  if (timerFinished) {
+  if (timerFinished)
+  {
 
     tft.setTextColor(C_GREEN);
     tft.print(breakMode ? "BREAK COMPLETE" : "SESSION COMPLETE");
   }
 
-  else if (!timerRequested) {
+  else if (!timerRequested)
+  {
 
     tft.setTextColor(C_WHITE);
     tft.print(breakMode ? "READY FOR BREAK" : "READY TO FOCUS");
   }
 
-  else if (!breakMode && !deskOccupied) {
+  else if (!breakMode && !deskOccupied)
+  {
 
     tft.setTextColor(C_YELLOW);
     tft.print("PAUSED - DESK EMPTY");
   }
 
-  else {
+  else
+  {
 
     tft.setTextColor(C_GREEN);
     tft.print(breakMode ? "BREAK IN PROGRESS" : "FOCUS SESSION ACTIVE");
   }
 }
 
-// =======================================================
-// 22. SETTINGS SCREEN
-// =======================================================
+// Settings
 
-void drawSettings() {
+void drawSettings()
+{
   drawBackground();
   drawHeader("SETTINGS");
 
@@ -922,10 +891,12 @@ void drawSettings() {
   tft.setCursor(8, 31);
   tft.print("STUDY PREFERENCES");
 
-  const char* labels[] = {"Focus length", "Break length", "Save settings"};
-  for (int i = 0; i < 3; i++) {
+  const char *labels[] = {"Focus length", "Break length", "Save settings"};
+  for (int i = 0; i < 3; i++)
+  {
     int y = 46 + i * 22;
-    if (i == settingsSelection) {
+    if (i == settingsSelection)
+    {
       tft.fillRoundRect(6, y - 3, 148, 19, 4, C_BLUE);
       tft.drawRoundRect(6, y - 3, 148, 19, 4, settingsEditing ? C_GREEN : C_CYAN);
     }
@@ -935,13 +906,18 @@ void drawSettings() {
 
     tft.setTextColor(C_CYAN);
     tft.setCursor(119, y + 2);
-    if (i == 0) {
+    if (i == 0)
+    {
       tft.print(focusDurationMinutes);
       tft.print("m");
-    } else if (i == 1) {
+    }
+    else if (i == 1)
+    {
       tft.print(breakDurationMinutes);
       tft.print("m");
-    } else {
+    }
+    else
+    {
       tft.print("OK");
     }
   }
@@ -949,11 +925,10 @@ void drawSettings() {
   drawFooter(settingsEditing ? "TURN: ADJUST  PRESS: DONE" : "DOUBLE CLICK: BACK");
 }
 
-// =======================================================
-// 23. DESK MONITOR SCREEN
-// =======================================================
+// Desk monitor
 
-void drawDesk() {
+void drawDesk()
+{
 
   drawBackground();
   drawHeader("DESK");
@@ -964,7 +939,8 @@ void drawDesk() {
   drawFooter("ULTRASONIC SENSOR");
 }
 
-void drawDeskStatus() {
+void drawDeskStatus()
+{
 
   tft.fillRect(5, 34, 150, 22, C_BG);
 
@@ -975,17 +951,16 @@ void drawDeskStatus() {
   tft.print("OCCUPANCY:");
 
   tft.setTextColor(
-    deskOccupied ? C_GREEN : C_RED
-  );
+      deskOccupied ? C_GREEN : C_RED);
 
   tft.setCursor(88, 42);
 
   tft.print(
-    deskOccupied ? "ACTIVE" : "EMPTY"
-  );
+      deskOccupied ? "ACTIVE" : "EMPTY");
 }
 
-void drawDistanceValue() {
+void drawDistanceValue()
+{
 
   tft.fillRect(5, 60, 150, 25, C_BG);
 
@@ -998,30 +973,33 @@ void drawDistanceValue() {
   tft.setTextColor(C_CYAN);
   tft.setCursor(75, 68);
 
-  if (distanceCM < 0) {
+  if (distanceCM < 0)
+  {
 
     tft.print("NO READING");
   }
 
-  else {
+  else
+  {
 
     tft.print(distanceCM, 1);
     tft.print(" cm");
   }
 }
 
-// =======================================================
-// MENU SCREEN
-// =======================================================
+// Menu screen
 
-void drawMenu() {
+void drawMenu()
+{
   drawBackground();
   drawHeader("MENU");
 
-  const char* labels[] = {"TASKS", "SCHEDULE", "STUDY", "SETTINGS", "DESK"};
-  for (int i = 0; i < 5; i++) {
+  const char *labels[] = {"TASKS", "SCHEDULE", "STUDY", "SETTINGS", "DESK"};
+  for (int i = 0; i < 5; i++)
+  {
     int y = 31 + i * 17;
-    if (i == selectedMenu) {
+    if (i == selectedMenu)
+    {
       tft.fillRoundRect(7, y - 2, 146, 15, 3, C_BLUE);
       tft.drawRoundRect(7, y - 2, 146, 15, 3, C_CYAN);
     }
@@ -1029,7 +1007,8 @@ void drawMenu() {
     tft.setTextColor(i == selectedMenu ? C_WHITE : C_GREY);
     tft.setCursor(15, y + 1);
     tft.print(labels[i]);
-    if (i == selectedMenu) {
+    if (i == selectedMenu)
+    {
       tft.setTextColor(C_CYAN);
       tft.setCursor(137, y + 1);
       tft.print(">");
@@ -1038,58 +1017,59 @@ void drawMenu() {
   drawFooter("TURN: SELECT  PRESS: OPEN");
 }
 
-// =======================================================
-// 24. PAGE DRAWING
-// =======================================================
+// Page drawing
 
-void renderPage() {
+void renderPage()
+{
 
-  if (!pageDirty) {
+  if (!pageDirty)
+  {
     return;
   }
 
   pageDirty = false;
 
-  switch (currentPage) {
+  switch (currentPage)
+  {
 
-    case HOME:
-      drawHome();
-      break;
+  case HOME:
+    drawHome();
+    break;
 
-    case MENU:
-      drawMenu();
-      break;
+  case MENU:
+    drawMenu();
+    break;
 
-    case TASKS:
-      drawTasks();
-      break;
+  case TASKS:
+    drawTasks();
+    break;
 
-    case SCHEDULE:
-      drawSchedule();
-      break;
+  case SCHEDULE:
+    drawSchedule();
+    break;
 
-    case STUDY:
-      drawStudy();
-      break;
+  case STUDY:
+    drawStudy();
+    break;
 
-    case SETTINGS:
-      drawSettings();
-      break;
+  case SETTINGS:
+    drawSettings();
+    break;
 
-    case DESK:
-      drawDesk();
-      break;
+  case DESK:
+    drawDesk();
+    break;
   }
 }
 
-// =======================================================
-// 25. DYNAMIC DISPLAY UPDATES
-// =======================================================
+// Dynamics update
 
-void updateDynamicDisplay() {
+void updateDynamicDisplay()
+{
 
   static unsigned long lastHomeClockUpdate = 0;
-  if (currentPage == HOME && millis() - lastHomeClockUpdate >= 60000) {
+  if (currentPage == HOME && millis() - lastHomeClockUpdate >= 60000)
+  {
     lastHomeClockUpdate = millis();
     drawHomeClock();
   }
@@ -1099,19 +1079,19 @@ void updateDynamicDisplay() {
 
   static unsigned long lastDeskDisplay = 0;
 
-  // Update home occupancy indicator only when it changes
   if (
-    currentPage == HOME &&
-    deskOccupied != previousDeskState
-  ) {
+      currentPage == HOME &&
+      deskOccupied != previousDeskState)
+  {
 
     drawHomeStatus();
   }
 
-  // Update study timer once per second
-  if (currentPage == STUDY) {
+  if (currentPage == STUDY)
+  {
 
-    if (timerRemainingSeconds() != previousSeconds) {
+    if (timerRemainingSeconds() != previousSeconds)
+    {
 
       drawTimerValue();
       drawTimerStatus();
@@ -1119,16 +1099,15 @@ void updateDynamicDisplay() {
       previousSeconds = timerRemainingSeconds();
     }
 
-    // Status may change even if the remaining time does not.
     static bool previousTimerRunning = false;
     static bool previousFinished = false;
     static bool previousOccupied = false;
 
     if (
-      previousTimerRunning != timerRequested ||
-      previousFinished != timerFinished ||
-      previousOccupied != deskOccupied
-    ) {
+        previousTimerRunning != timerRequested ||
+        previousFinished != timerFinished ||
+        previousOccupied != deskOccupied)
+    {
 
       drawTimerStatus();
 
@@ -1138,11 +1117,10 @@ void updateDynamicDisplay() {
     }
   }
 
-  // Update desk readings without redrawing the entire page
   if (
-    currentPage == DESK &&
-    millis() - lastDeskDisplay >= 300
-  ) {
+      currentPage == DESK &&
+      millis() - lastDeskDisplay >= 300)
+  {
 
     lastDeskDisplay = millis();
 
@@ -1153,59 +1131,76 @@ void updateDynamicDisplay() {
   previousDeskState = deskOccupied;
 }
 
-// =======================================================
-// 26. MENU NAVIGATION
-// =======================================================
+// Navigation
 
-void moveSelection(int direction) {
+void moveSelection(int direction)
+{
 
-  if (currentPage == HOME) {
+  if (currentPage == HOME)
+  {
     currentPage = MENU;
     selectedMenu = direction > 0 ? 0 : 4;
   }
 
-  else if (currentPage == MENU) {
+  else if (currentPage == MENU)
+  {
     selectedMenu += direction;
-    if (selectedMenu < 0) selectedMenu = 4;
-    if (selectedMenu > 4) selectedMenu = 0;
+    if (selectedMenu < 0)
+      selectedMenu = 4;
+    if (selectedMenu > 4)
+      selectedMenu = 0;
   }
 
-  else if (currentPage == TASKS) {
+  else if (currentPage == TASKS)
+  {
 
     selectedTask += direction;
 
-    if (selectedTask < 0) {
+    if (selectedTask < 0)
+    {
       selectedTask = TASK_COUNT - 1;
     }
 
-    if (selectedTask >= TASK_COUNT) {
+    if (selectedTask >= TASK_COUNT)
+    {
       selectedTask = 0;
     }
   }
 
-  else if (currentPage == SCHEDULE) {
+  else if (currentPage == SCHEDULE)
+  {
 
     selectedSchedule += direction;
 
-    if (selectedSchedule < 0) {
+    if (selectedSchedule < 0)
+    {
       selectedSchedule = SCHEDULE_COUNT - 1;
     }
 
-    if (selectedSchedule >= SCHEDULE_COUNT) {
+    if (selectedSchedule >= SCHEDULE_COUNT)
+    {
       selectedSchedule = 0;
     }
   }
-  else if (currentPage == SETTINGS) {
-    if (!settingsEditing) {
+  else if (currentPage == SETTINGS)
+  {
+    if (!settingsEditing)
+    {
       settingsSelection += direction;
-      if (settingsSelection < 0) settingsSelection = 2;
-      if (settingsSelection > 2) settingsSelection = 0;
-    } else if (settingsSelection == 0) {
+      if (settingsSelection < 0)
+        settingsSelection = 2;
+      if (settingsSelection > 2)
+        settingsSelection = 0;
+    }
+    else if (settingsSelection == 0)
+    {
       focusDurationMinutes = constrain(focusDurationMinutes + direction * 5, 5, 120);
       focusRemaining = focusDurationSeconds();
       timerRequested = false;
       timerFinished = false;
-    } else if (settingsSelection == 1) {
+    }
+    else if (settingsSelection == 1)
+    {
       breakDurationMinutes = constrain(breakDurationMinutes + direction, 1, 30);
     }
   }
@@ -1215,58 +1210,77 @@ void moveSelection(int direction) {
   beep(1100, 25);
 }
 
-// =======================================================
-// 27. SELECT ACTION
-// =======================================================
+// Actions
 
-void selectCurrent() {
+void selectCurrent()
+{
 
-  if (currentPage == HOME) {
+  if (currentPage == HOME)
+  {
     currentPage = MENU;
   }
 
-  else if (currentPage == MENU) {
-    switch (selectedMenu) {
-      case 0: currentPage = TASKS; break;
-      case 1: currentPage = SCHEDULE; break;
-      case 2: currentPage = STUDY; break;
-      case 3: currentPage = SETTINGS; break;
-      case 4: currentPage = DESK; break;
+  else if (currentPage == MENU)
+  {
+    switch (selectedMenu)
+    {
+    case 0:
+      currentPage = TASKS;
+      break;
+    case 1:
+      currentPage = SCHEDULE;
+      break;
+    case 2:
+      currentPage = STUDY;
+      break;
+    case 3:
+      currentPage = SETTINGS;
+      break;
+    case 4:
+      currentPage = DESK;
+      break;
     }
   }
 
-  else if (currentPage == TASKS) {
+  else if (currentPage == TASKS)
+  {
 
     tasks[selectedTask].completed =
-      !tasks[selectedTask].completed;
-    if (tasks[selectedTask].completed) taskCompleteAnimation();
+        !tasks[selectedTask].completed;
+    if (tasks[selectedTask].completed)
+      taskCompleteAnimation();
   }
 
-  else if (currentPage == STUDY) {
+  else if (currentPage == STUDY)
+  {
 
     startOrPauseTimer();
   }
 
-  else if (currentPage == SCHEDULE) {
+  else if (currentPage == SCHEDULE)
+  {
 
-    // Schedule selection is read-only for now.
     beep(1400, 50);
   }
 
-  else if (currentPage == SETTINGS) {
-    if (settingsSelection == 2 && !settingsEditing) {
+  else if (currentPage == SETTINGS)
+  {
+    if (settingsSelection == 2 && !settingsEditing)
+    {
       saveSettings();
       beep(1800, 100);
-    } else {
+    }
+    else
+    {
       settingsEditing = !settingsEditing;
-      if (!settingsEditing) saveSettings();
+      if (!settingsEditing)
+        saveSettings();
       beep(settingsEditing ? 1400 : 1700, 60);
     }
   }
 
-  else if (currentPage == DESK) {
-
-    // No action needed.
+  else if (currentPage == DESK)
+  {
     beep(1400, 50);
   }
 
@@ -1275,15 +1289,16 @@ void selectCurrent() {
   beep(1600, 35);
 }
 
-// =======================================================
-// 28. BACK ACTION
-// =======================================================
+// Go back
 
-void goBack() {
+void goBack()
+{
 
-  if (currentPage != HOME) {
+  if (currentPage != HOME)
+  {
 
-    if (currentPage == SETTINGS) {
+    if (currentPage == SETTINGS)
+    {
       settingsEditing = false;
       saveSettings();
     }
@@ -1295,38 +1310,37 @@ void goBack() {
   }
 }
 
-// =======================================================
-// 29. INPUT PROCESSING
-// =======================================================
+// Input handling
 
-void updateInputs() {
+void updateInputs()
+{
 
   static int previousEncoder = 0;
 
   updateEncoder();
   updateEncoderButton();
 
-  // Encoder rotation
-  if (encoderPosition != previousEncoder) {
+  if (encoderPosition != previousEncoder)
+  {
 
     int direction =
-      encoderPosition > previousEncoder ? 1 : -1;
+        encoderPosition > previousEncoder ? 1 : -1;
 
     previousEncoder = encoderPosition;
 
     moveSelection(direction);
   }
 
-  // Single click
-  if (singleClickEvent) {
+  if (singleClickEvent)
+  {
 
     singleClickEvent = false;
 
     selectCurrent();
   }
 
-  // Double click
-  if (doubleClickEvent) {
+  if (doubleClickEvent)
+  {
 
     doubleClickEvent = false;
 
@@ -1334,73 +1348,96 @@ void updateInputs() {
   }
 }
 
-// =======================================================
-// LAPTOP WEB DASHBOARD
-// Connect to Wi-Fi: RoboMate / studyrobot26
-// Open http://192.168.4.1
-// =======================================================
+// Wifi dashboard
 
-String jsonEscape(const char* input) {
+String jsonEscape(const char *input)
+{
   String out;
-  while (*input) { char c=*input++; if(c=='\\'||c=='"') out+='\\'; if(c=='\n') out+="\\n"; else if(c!='\r') out+=c; }
+  while (*input)
+  {
+    char c = *input++;
+    if (c == '\\' || c == '"')
+      out += '\\';
+    if (c == '\n')
+      out += "\\n";
+    else if (c != '\r')
+      out += c;
+  }
   return out;
 }
-void copyArg(char* dest, size_t cap, const String& value) { value.substring(0, cap-1).toCharArray(dest, cap); }
+void copyArg(char *dest, size_t cap, const String &value) { value.substring(0, cap - 1).toCharArray(dest, cap); }
 
-void saveDeviceData() {
+void saveDeviceData()
+{
   preferences.begin("rmdata", false);
   preferences.putBool("initialized", true);
   preferences.putUChar("taskCount", (uint8_t)TASK_COUNT);
   preferences.putUChar("eventCount", (uint8_t)SCHEDULE_COUNT);
   preferences.putUInt("sessions", sessionsCompleted);
-  for (int i=0; i<TASK_COUNT; i++) {
+  for (int i = 0; i < TASK_COUNT; i++)
+  {
     String k = String("t") + i;
-    preferences.putString((k+"n").c_str(), tasks[i].name);
-    preferences.putString((k+"c").c_str(), tasks[i].category);
-    preferences.putString((k+"p").c_str(), tasks[i].priority);
-    preferences.putString((k+"d").c_str(), tasks[i].dueDate);
-    preferences.putBool((k+"x").c_str(), tasks[i].completed);
+    preferences.putString((k + "n").c_str(), tasks[i].name);
+    preferences.putString((k + "c").c_str(), tasks[i].category);
+    preferences.putString((k + "p").c_str(), tasks[i].priority);
+    preferences.putString((k + "d").c_str(), tasks[i].dueDate);
+    preferences.putBool((k + "x").c_str(), tasks[i].completed);
   }
-  for (int i=0; i<SCHEDULE_COUNT; i++) {
+  for (int i = 0; i < SCHEDULE_COUNT; i++)
+  {
     String k = String("e") + i;
-    preferences.putString((k+"t").c_str(), scheduleItems[i].time);
-    preferences.putString((k+"n").c_str(), scheduleItems[i].title);
-    preferences.putUShort((k+"d").c_str(), (uint16_t)scheduleItems[i].duration);
+    preferences.putString((k + "t").c_str(), scheduleItems[i].time);
+    preferences.putString((k + "n").c_str(), scheduleItems[i].title);
+    preferences.putUShort((k + "d").c_str(), (uint16_t)scheduleItems[i].duration);
   }
   preferences.end();
 }
 
-void loadDeviceData() {
+void loadDeviceData()
+{
   preferences.begin("rmdata", true);
   bool initialized = preferences.getBool("initialized", false);
-  if (initialized) {
+  if (initialized)
+  {
     TASK_COUNT = min((int)preferences.getUChar("taskCount", 0), TASK_CAPACITY);
     SCHEDULE_COUNT = min((int)preferences.getUChar("eventCount", 0), SCHEDULE_CAPACITY);
-    for (int i=0; i<TASK_COUNT; i++) {
+    for (int i = 0; i < TASK_COUNT; i++)
+    {
       String k = String("t") + i;
       String v;
-      v=preferences.getString((k+"n").c_str(), ""); copyArg(tasks[i].name,sizeof(tasks[i].name),v);
-      v=preferences.getString((k+"c").c_str(), "School"); copyArg(tasks[i].category,sizeof(tasks[i].category),v);
-      v=preferences.getString((k+"p").c_str(), "Medium"); copyArg(tasks[i].priority,sizeof(tasks[i].priority),v);
-      v=preferences.getString((k+"d").c_str(), ""); copyArg(tasks[i].dueDate,sizeof(tasks[i].dueDate),v);
-      tasks[i].completed=preferences.getBool((k+"x").c_str(), false);
+      v = preferences.getString((k + "n").c_str(), "");
+      copyArg(tasks[i].name, sizeof(tasks[i].name), v);
+      v = preferences.getString((k + "c").c_str(), "School");
+      copyArg(tasks[i].category, sizeof(tasks[i].category), v);
+      v = preferences.getString((k + "p").c_str(), "Medium");
+      copyArg(tasks[i].priority, sizeof(tasks[i].priority), v);
+      v = preferences.getString((k + "d").c_str(), "");
+      copyArg(tasks[i].dueDate, sizeof(tasks[i].dueDate), v);
+      tasks[i].completed = preferences.getBool((k + "x").c_str(), false);
     }
-    for (int i=0; i<SCHEDULE_COUNT; i++) {
+    for (int i = 0; i < SCHEDULE_COUNT; i++)
+    {
       String k = String("e") + i;
       String v;
-      v=preferences.getString((k+"t").c_str(), "09:00"); copyArg(scheduleItems[i].time,sizeof(scheduleItems[i].time),v);
-      v=preferences.getString((k+"n").c_str(), ""); copyArg(scheduleItems[i].title,sizeof(scheduleItems[i].title),v);
-      scheduleItems[i].duration=preferences.getUShort((k+"d").c_str(), 30);
+      v = preferences.getString((k + "t").c_str(), "09:00");
+      copyArg(scheduleItems[i].time, sizeof(scheduleItems[i].time), v);
+      v = preferences.getString((k + "n").c_str(), "");
+      copyArg(scheduleItems[i].title, sizeof(scheduleItems[i].title), v);
+      scheduleItems[i].duration = preferences.getUShort((k + "d").c_str(), 30);
     }
   }
   sessionsCompleted = preferences.getUInt("sessions", 0);
   preferences.end();
-  if (!initialized) saveDeviceData();
-  selectedTask = constrain(selectedTask, 0, max(0,TASK_COUNT-1));
-  selectedSchedule = constrain(selectedSchedule, 0, max(0,SCHEDULE_COUNT-1));
+  if (!initialized)
+    saveDeviceData();
+  selectedTask = constrain(selectedTask, 0, max(0, TASK_COUNT - 1));
+  selectedSchedule = constrain(selectedSchedule, 0, max(0, SCHEDULE_COUNT - 1));
 }
 
-String makeDashboard() {
+// HTML dashboard
+
+String makeDashboard()
+{
   return String(F(R"RMSITE(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RoboMate</title><style>
 :root{--bg:#091525;--ice:#8edcf0;--muted:#9aadc0;--line:#ffffff18;--glass:linear-gradient(145deg,#1f3a53bb,#0e1f31bb)}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% 0,#1b3c58 0,transparent 36%),var(--bg);color:#f2f6fa;font:14px Calibri, Arial, sans-serif;min-height:100vh}.app{display:grid;grid-template-columns:235px 1fr;gap:18px;padding:18px;max-width:1500px;margin:auto}.glass{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(22px);box-shadow:0 18px 50px #0003,inset 0 1px #ffffff0b}.side{height:calc(100vh - 36px);min-height:620px;position:sticky;top:18px;border-radius:22px;padding:22px 14px;display:flex;flex-direction:column}.brand{font:800 19px Calibri, Arial, sans-serif;padding:0 9px 35px}.brand span{color:var(--ice)}.sub{display:block;color:var(--muted);font:9px Calibri, Arial, sans-serif;letter-spacing:1.6px;margin-top:3px}.label,.eyebrow{font-size:10px;letter-spacing:1.7px;color:#8daec5;font-weight:700}.label{padding:0 10px 12px}nav{display:grid;gap:5px}.nav{border:1px solid transparent;background:none;color:#b9cad7;border-radius:11px;padding:12px;text-align:left;cursor:pointer;font:600 13px Calibri, Arial, sans-serif}.nav b{display:inline-block;width:28px;color:#8daec5;font-size:17px}.nav.active,.nav:hover{background:#8edcf019;border-color:#8edcf01c;color:white}.nav.active b{color:var(--ice)}.bottom{margin-top:auto}.device{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;color:#b9cad7;font-size:11px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#72d9b1;margin-right:7px}.main{padding:4px 16px}.top{height:48px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px;margin-bottom:32px}.top strong{color:#eef5f9}.page{display:none}.page.active{display:block;animation:up .3s}@keyframes up{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}h1,h2{font-family:Calibri, Arial, sans-serif;margin:8px 0}h1{font-size:36px;letter-spacing:-1px}h2{font-size:18px}.ice{color:var(--ice)}.muted{color:var(--muted)}.head{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:23px}.btn{border:1px solid #c0f1ff55;background:linear-gradient(120deg,#8edcf0,#5bbbd7);color:#092035;border-radius:10px;padding:11px 15px;font-weight:700;cursor:pointer}.soft{border:1px solid var(--line);background:#ffffff09;color:#dceaf2;border-radius:10px;padding:10px 13px;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px;margin-bottom:14px}.card{border-radius:17px;padding:18px}.statname{font-size:11px;color:#a8bdce}.num{font:700 29px Calibri, Arial, sans-serif;margin:12px 0}.tiny{font-size:10px;color:var(--muted)}.bar{height:5px;background:#29445b;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ice);width:43%}.cols{display:grid;grid-template-columns:1.5fr .85fr;gap:14px;margin-bottom:14px}.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #ffffff0d}.row:first-child{border:0}.row .name{flex:1;font-size:12px}.row small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.tag{font-size:9px;color:var(--ice);background:#8edcf018;padding:5px 8px;border-radius:20px}.check{accent-color:#8edcf0}.ring{width:145px;height:145px;margin:15px auto;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,#142b40 60%,transparent 62%),conic-gradient(var(--ice) 0 72%,#ffffff15 72%)}.ring strong{font:700 29px Calibri, Arial, sans-serif}.ring small{display:block;text-align:center;color:var(--muted);font-size:9px}.full{width:100%}.events{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.event{padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff06}.event b{font-size:11px}.event small{display:block;color:var(--muted);margin-top:5px}.toolbar{display:flex;gap:8px;margin-bottom:12px}.toolbar input,.toolbar select,input,select{background:#06132188;color:#edf5fa;border:1px solid var(--line);border-radius:9px;padding:10px;font:12px Calibri, Arial, sans-serif}.toolbar input{flex:1}.list{padding:18px;border-radius:17px}.timeline .row{align-items:flex-start}.time{color:var(--ice);font-weight:700;width:55px}.focusbox{max-width:680px;margin:auto;text-align:center;padding:30px}.big{width:225px;height:225px;margin:25px auto}.big strong{font-size:42px}.setting{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:15px 0;font-size:12px}.bars{height:180px;display:flex;align-items:end;justify-content:space-around;gap:15px}.bars i{display:block;width:27px;border-radius:7px 7px 2px 2px;background:linear-gradient(#a1e7f2,#397e9d)}footer{color:#607b91;font-size:9px;letter-spacing:1.5px;padding:24px 2px}dialog{background:#142b40;color:#f2f6fa;border:1px solid var(--line);border-radius:16px;padding:22px;width:min(420px,90vw)}dialog label{display:block;margin:12px 0;color:#b9cad7;font-size:11px}dialog input,dialog select{display:block;width:100%;margin-top:6px}dialog::backdrop{background:#000a;backdrop-filter:blur(5px)}.actions{display:flex;justify-content:end;gap:8px;margin-top:18px}@media(max-width:800px){.app{grid-template-columns:1fr;padding:9px}.side{height:auto;min-height:0;position:static;padding:13px}.brand{padding-bottom:12px}.label,.bottom{display:none}nav{display:flex;overflow:auto}.nav{white-space:nowrap;padding:9px}.main{padding:0 4px}.cols{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.grid .card:last-child{grid-column:span 2}.head{align-items:flex-start;flex-direction:column}.events{grid-template-columns:1fr}.top{margin-bottom:20px}}
 </style></head><body><div class="app"><aside class="side glass"><div class="brand">◈ RoboMate<span class="sub">STUDY COMPANION</span></div><div class="label">WORKSPACE</div><nav id="nav"><button class="nav active" data-page="overview"><b>◫</b>Overview</button><button class="nav" data-page="tasks"><b>☷</b>Tasks</button><button class="nav" data-page="schedule"><b>▦</b>Schedule</button><button class="nav" data-page="focus"><b>◷</b>Focus</button><button class="nav" data-page="insights"><b>⌁</b>Insights</button></nav><div class="bottom"><button class="nav" data-page="settings"><b>⚙</b>Settings</button><div class="device"><span class="dot"></span><b>RoboMate device</b><small class="sub">ESP32 DEVICE · LIVE SYNC</small></div></div></aside><main class="main"><header class="top"><span>Workspace　/　<strong id="crumb">Overview</strong></span><span id="date"></span></header>
@@ -1442,31 +1479,39 @@ setInterval(refresh,1500);refresh();
 </script></body></html>)RMSITE"));
 }
 
-void startWebDashboard() {
+void startWebDashboard()
+{
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
-  // Connect to school WPA2-Enterprise using PEAP username/password.
-  // The RoboMate access point remains active even if school Wi-Fi is unavailable.
-  if (strlen(WIFI_SSID) > 0 && strlen(WIFI_USERNAME) > 0 && strlen(WIFI_PASSWORD) > 0) {
-    const char* eapIdentity = (strlen(WIFI_IDENTITY) > 0) ? WIFI_IDENTITY : WIFI_USERNAME;
+  if (strlen(WIFI_SSID) > 0 && strlen(WIFI_USERNAME) > 0 && strlen(WIFI_PASSWORD) > 0)
+  {
+    const char *eapIdentity = (strlen(WIFI_IDENTITY) > 0) ? WIFI_IDENTITY : WIFI_USERNAME;
     Serial.println("Connecting to school WPA2-Enterprise Wi-Fi (PEAP)...");
     WiFi.begin(WIFI_SSID, WPA2_AUTH_PEAP, eapIdentity, WIFI_USERNAME, WIFI_PASSWORD);
     unsigned long wifiStart = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 20000) {
+    while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 20000)
+    {
       delay(250);
     }
-    if (WiFi.status() == WL_CONNECTED) {
+    if (WiFi.status() == WL_CONNECTED)
+    {
       Serial.print("School Wi-Fi connected. IP: ");
       Serial.println(WiFi.localIP());
       configTzTime("CET-1CEST,M3.5.0/2,M10.5.0/3", "pool.ntp.org", "time.google.com");
-    } else {
+    }
+    else
+    {
       Serial.println("School Wi-Fi connection failed; RoboMate AP remains available.");
     }
-  } else {
+  }
+  else
+  {
     Serial.println("School Wi-Fi credentials not configured; using RoboMate AP only.");
   }
-  server.on("/", HTTP_GET, [](){ server.send(200, "text/html; charset=utf-8", makeDashboard()); });
-  server.on("/api", HTTP_GET, [](){
+  server.on("/", HTTP_GET, []()
+            { server.send(200, "text/html; charset=utf-8", makeDashboard()); });
+  server.on("/api", HTTP_GET, []()
+            {
     String status;
     if (timerFinished) status = breakMode ? "Break complete" : "Focus complete";
     else if (timerRequested && !breakMode && !deskOccupied) status = "Paused - desk empty";
@@ -1483,9 +1528,9 @@ void startWebDashboard() {
       j += "{\"id\":" + String(i+1) + ",\"time\":\"" + jsonEscape(scheduleItems[i].time) + "\",\"title\":\"" + jsonEscape(scheduleItems[i].title) + "\",\"duration\":" + String(scheduleItems[i].duration) + "}";
     }
     j += "]}";
-    server.send(200,"application/json",j);
-  });
-  server.on("/api/task", HTTP_GET, [](){
+    server.send(200,"application/json",j); });
+  server.on("/api/task", HTTP_GET, []()
+            {
     String op=server.arg("op"); int id=server.arg("id").toInt()-1;
     if(op=="add" && TASK_COUNT<TASK_CAPACITY){
       Task &t=tasks[TASK_COUNT++]; memset(&t,0,sizeof(t));
@@ -1504,9 +1549,9 @@ void startWebDashboard() {
       for(int i=id;i<TASK_COUNT-1;i++)tasks[i]=tasks[i+1]; TASK_COUNT--;
       if(selectedTask>=TASK_COUNT)selectedTask=max(0,TASK_COUNT-1);
     } else { server.send(400,"application/json","{\"ok\":false}"); return; }
-    saveDeviceData(); pageDirty=true; server.send(200,"application/json","{\"ok\":true}");
-  });
-  server.on("/api/event", HTTP_GET, [](){
+    saveDeviceData(); pageDirty=true; server.send(200,"application/json","{\"ok\":true}"); });
+  server.on("/api/event", HTTP_GET, []()
+            {
     String op=server.arg("op"); int id=server.arg("id").toInt()-1;
     if(op=="add"&&SCHEDULE_COUNT<SCHEDULE_CAPACITY){
       ScheduleItem&e=scheduleItems[SCHEDULE_COUNT++]; memset(&e,0,sizeof(e));
@@ -1517,17 +1562,17 @@ void startWebDashboard() {
       for(int i=id;i<SCHEDULE_COUNT-1;i++)scheduleItems[i]=scheduleItems[i+1]; SCHEDULE_COUNT--;
       if(selectedSchedule>=SCHEDULE_COUNT)selectedSchedule=max(0,SCHEDULE_COUNT-1);
     } else { server.send(400,"application/json","{\"ok\":false}"); return; }
-    saveDeviceData(); pageDirty=true; server.send(200,"application/json","{\"ok\":true}");
-  });
-  server.on("/settings", HTTP_GET, [](){
+    saveDeviceData(); pageDirty=true; server.send(200,"application/json","{\"ok\":true}"); });
+  server.on("/settings", HTTP_GET, []()
+            {
     if(server.hasArg("focus"))focusDurationMinutes=constrain(server.arg("focus").toInt(),5,120);
     if(server.hasArg("break"))breakDurationMinutes=constrain(server.arg("break").toInt(),1,30);
     saveSettings();
     if(!breakMode) focusRemaining=focusDurationSeconds(); else breakRemaining=breakDurationMinutes*60;
     timerRequested=false;timerFinished=false;lastTimerTick=millis();pageDirty=true;
-    server.send(200,"text/plain","OK");
-  });
-  server.on("/study", HTTP_GET, [](){
+    server.send(200,"text/plain","OK"); });
+  server.on("/study", HTTP_GET, []()
+            {
     String a=server.arg("action");
     if(a=="mode") {
       breakMode = server.arg("mode")=="break";
@@ -1544,36 +1589,58 @@ void startWebDashboard() {
       timerRequested=false;timerFinished=false;
       setTimerRemainingSeconds(breakMode ? breakDurationMinutes*60 : focusDurationSeconds());
     }
-    pageDirty=true;server.send(200,"text/plain","OK");
-  });
+    pageDirty=true;server.send(200,"text/plain","OK"); });
   server.begin();
 }
 
-void startupAnimation() {
+void startupAnimation()
+{
   tft.fillScreen(C_BG);
-  tft.setTextColor(C_CYAN); tft.setTextSize(2); tft.setCursor(28,48); tft.print("HELLO!");
-  tft.drawFastHLine(35,72,90,C_CYAN); delay(650);
-  tft.fillScreen(C_BG); tft.setTextSize(1); tft.setTextColor(C_WHITE); tft.setCursor(20,48); tft.print("WELCOME TO");
-  tft.setTextSize(2); tft.setTextColor(C_CYAN); tft.setCursor(16,65); tft.print("ROBOMATE");
-  for(int x=20;x<=140;x+=12){ tft.drawFastHLine(20,98,x-20,C_BLUE); delay(45); }
+  tft.setTextColor(C_CYAN);
+  tft.setTextSize(2);
+  tft.setCursor(28, 48);
+  tft.print("HELLO!");
+  tft.drawFastHLine(35, 72, 90, C_CYAN);
+  delay(650);
+  tft.fillScreen(C_BG);
+  tft.setTextSize(1);
+  tft.setTextColor(C_WHITE);
+  tft.setCursor(20, 48);
+  tft.print("WELCOME TO");
+  tft.setTextSize(2);
+  tft.setTextColor(C_CYAN);
+  tft.setCursor(16, 65);
+  tft.print("ROBOMATE");
+  for (int x = 20; x <= 140; x += 12)
+  {
+    tft.drawFastHLine(20, 98, x - 20, C_BLUE);
+    delay(45);
+  }
   delay(250);
 }
 
-void taskCompleteAnimation() {
-  // Brief checkmark animation; keeps the rest of the interface intact.
-  tft.fillRoundRect(34,43,92,48,7,C_PANEL);
-  tft.drawRoundRect(34,43,92,48,7,C_CYAN);
-  for(int i=0;i<3;i++){ tft.drawLine(65,67,75+i*2,77,C_GREEN); delay(35); }
-  tft.drawLine(75,77,96,54,C_GREEN);
-  tft.setTextSize(1); tft.setTextColor(C_WHITE); tft.setCursor(51,99); tft.print("TASK DONE!");
-  beep(1700,90); delay(420);
+void taskCompleteAnimation()
+{
+  tft.fillRoundRect(34, 43, 92, 48, 7, C_PANEL);
+  tft.drawRoundRect(34, 43, 92, 48, 7, C_CYAN);
+  for (int i = 0; i < 3; i++)
+  {
+    tft.drawLine(65, 67, 75 + i * 2, 77, C_GREEN);
+    delay(35);
+  }
+  tft.drawLine(75, 77, 96, 54, C_GREEN);
+  tft.setTextSize(1);
+  tft.setTextColor(C_WHITE);
+  tft.setCursor(51, 99);
+  tft.print("TASK DONE!");
+  beep(1700, 90);
+  delay(420);
 }
 
-// =======================================================
-// 30. SETUP
-// =======================================================
+// Setup
 
-void setup() {
+void setup()
+{
 
   Serial.begin(115200);
 
@@ -1591,23 +1658,22 @@ void setup() {
   // Buzzer
   pinMode(BUZZER_PIN, OUTPUT);
 
-  // KY-040
+  // Digital encoder
   pinMode(ENC_CLK, INPUT_PULLUP);
   pinMode(ENC_DT, INPUT_PULLUP);
   pinMode(ENC_SW, INPUT_PULLUP);
 
   // Initial encoder state
   lastEncoderState =
-    (digitalRead(ENC_CLK) << 1) |
-     digitalRead(ENC_DT);
+      (digitalRead(ENC_CLK) << 1) |
+      digitalRead(ENC_DT);
 
-  // TFT SPI
+  // Screen
   SPI.begin(
-    TFT_SCK,
-    -1,
-    TFT_MOSI,
-    TFT_CS
-  );
+      TFT_SCK,
+      -1,
+      TFT_MOSI,
+      TFT_CS);
 
   tft.initR(INITR_BLACKTAB);
 
@@ -1615,18 +1681,15 @@ void setup() {
 
   tft.fillScreen(C_BG);
 
-  // Restore user settings from ESP32 non-volatile storage.
   loadSavedSettings();
   loadDeviceData();
   breakRemaining = breakDurationMinutes * 60;
 
-  // Initialize timer reference
   lastTimerTick = millis();
 
   startupAnimation();
   startWebDashboard();
 
-  // Startup status
   setRGB(0, 0, 255);
 
   beep(1500, 100);
@@ -1641,11 +1704,10 @@ void setup() {
   Serial.println("=========================");
 }
 
-// =======================================================
-// 31. MAIN LOOP
-// =======================================================
+// Main loop
 
-void loop() {
+void loop()
+{
 
   server.handleClient();
   updateDistance();
@@ -1660,4 +1722,3 @@ void loop() {
 
   updateDynamicDisplay();
 }
-
